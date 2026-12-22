@@ -35,15 +35,21 @@ export type ModelPricing = z.infer<typeof ModelPricingSchema>;
 
 export const ModelCatalogEntrySchema = z
   .object({
-    /** Exact Claude API model id, e.g. `claude-sonnet-5-5`. */
+    /** Exact Claude API model id, e.g. `claude-sonnet-5-6`. */
     id: z.string().regex(/^claude-[a-z]+-[0-9]+(-[0-9]+)*$/),
     alias: ModelTierAliasSchema,
-    /** Human name, e.g. `Claude Sonnet 5.5`. */
+    /** Human name, e.g. `Claude Sonnet 5.6`. */
     family: z.string().min(1),
     /** Ordering within the line-up: 1 is the most capable. */
     tier: z.number().int().positive(),
     contextTokens: z.number().int().positive(),
     pricing: ModelPricingSchema,
+    /** Prices of a whole request whose prompt (input, cache reads and cache
+     *  writes together) is over `overTokens`. Absent: one price for any length. */
+    longPrompt: z
+      .object({ overTokens: z.number().int().positive(), pricing: ModelPricingSchema })
+      .strict()
+      .optional(),
     /** ISO date (YYYY-MM-DD) the pricing row was last checked. */
     pricingVerifiedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     /** Where the pricing row was checked. */
@@ -78,29 +84,33 @@ export const ModelCatalogSchema = z
 export type ModelCatalog = z.infer<typeof ModelCatalogSchema>;
 
 const PRICING_SOURCE =
-  'https://platform.claude.com/docs/en/about-claude/pricing (Model pricing table), cross-checked with the claude-api skill reference (Claude Code 2.1.289)';
-const VERIFIED = '2026-10-04';
+  'https://platform.claude.com/docs/en/about-claude/pricing (Model pricing table), cross-checked with the claude-api skill reference (Claude Code 2.1.355)';
+const VERIFIED = '2026-12-22';
 
 /**
  * The catalog. Role defaults (plan 2026-10-04-claude-platform-uplift, Round 2):
- * Sonnet 5.5 for Chi and everyday panes, Opus 5.5 for plan / review /
- * orchestrate. Fable 5.1 is listed but is no role's default.
+ * the current Sonnet for Chi and everyday panes, the current Opus for plan /
+ * review / orchestrate. Fable is listed but is no role's default. One row per
+ * tier: a new generation replaces the row.
+ *
+ * Opus 5.6 and Fable 5.2 need 30-day data retention; an organization with zero
+ * data retention has to name an older model.
  */
 export const MODEL_CATALOG: readonly ModelCatalogEntry[] = Object.freeze([
   {
-    id: 'claude-fable-5-1',
+    id: 'claude-fable-5-2',
     alias: 'fable',
-    family: 'Claude Fable 5.1',
+    family: 'Claude Fable 5.2',
     tier: 1,
     contextTokens: 1_000_000,
-    pricing: { inPerMtok: 10, outPerMtok: 50, cacheReadPerMtok: 0.25, cacheWritePerMtok: 12.5 },
+    pricing: { inPerMtok: 8, outPerMtok: 40, cacheReadPerMtok: 0.2, cacheWritePerMtok: 10 },
     pricingVerifiedAt: VERIFIED,
     source: PRICING_SOURCE,
   },
   {
-    id: 'claude-opus-5-5',
+    id: 'claude-opus-5-6',
     alias: 'opus',
-    family: 'Claude Opus 5.5',
+    family: 'Claude Opus 5.6',
     tier: 2,
     contextTokens: 1_000_000,
     pricing: { inPerMtok: 4, outPerMtok: 20, cacheReadPerMtok: 0.2, cacheWritePerMtok: 5 },
@@ -109,30 +119,34 @@ export const MODEL_CATALOG: readonly ModelCatalogEntry[] = Object.freeze([
     defaultFor: ['plan'],
   },
   {
-    id: 'claude-sonnet-5-5',
+    id: 'claude-sonnet-5-6',
     alias: 'sonnet',
-    family: 'Claude Sonnet 5.5',
+    family: 'Claude Sonnet 5.6',
     tier: 3,
     contextTokens: 1_000_000,
-    pricing: { inPerMtok: 2, outPerMtok: 10, cacheReadPerMtok: 0.2, cacheWritePerMtok: 2.5 },
+    pricing: { inPerMtok: 2, outPerMtok: 10, cacheReadPerMtok: 0.1, cacheWritePerMtok: 2.5 },
     pricingVerifiedAt: VERIFIED,
     source: PRICING_SOURCE,
     defaultFor: ['chi', 'pane'],
   },
   {
-    id: 'claude-haiku-4-5',
+    id: 'claude-haiku-5-5',
     alias: 'haiku',
-    family: 'Claude Haiku 4.5',
+    family: 'Claude Haiku 5.5',
     tier: 4,
-    contextTokens: 200_000,
-    pricing: { inPerMtok: 1, outPerMtok: 5, cacheReadPerMtok: 0.1, cacheWritePerMtok: 1.25 },
+    contextTokens: 1_000_000,
+    pricing: { inPerMtok: 0.1, outPerMtok: 0.5, cacheReadPerMtok: 0.01, cacheWritePerMtok: 0.125 },
+    longPrompt: {
+      overTokens: 100_000,
+      pricing: { inPerMtok: 0.5, outPerMtok: 2.5, cacheReadPerMtok: 0.05, cacheWritePerMtok: 0.625 },
+    },
     pricingVerifiedAt: VERIFIED,
     source: PRICING_SOURCE,
   },
 ]);
 
 /** Model id used when neither a model nor a role is given (the `pane` default). */
-export const DEFAULT_MODEL_ID = 'claude-sonnet-5-5' as const;
+export const DEFAULT_MODEL_ID = 'claude-sonnet-5-6' as const;
 
 /** groundwork tier alias → catalog row, so groundwork never hard-codes ids. */
 export const MODEL_TIER_ALIASES: Readonly<Record<ModelTierAlias, ModelCatalogEntry>> = Object.freeze(
@@ -156,7 +170,7 @@ export function findModel(idOrAlias: string): ModelCatalogEntry | undefined {
   return rows.find((r) => r.id === idOrAlias) ?? rows.find((r) => r.alias === idOrAlias);
 }
 
-/** Token counts for one request or session, as reported in API `usage`. */
+/** Token counts for one request, as reported in API `usage`. */
 export interface ModelUsage {
   inputTokens?: number;
   outputTokens?: number;
@@ -168,15 +182,21 @@ export interface ModelUsage {
 /**
  * USD cost of `usage` on a catalog model. Returns `null` when the model isn't
  * in the catalog or a price the usage needs is unverified.
+ *
+ * A model with `longPrompt` prices is charged by the length of each request, so
+ * pass one request at a time: a session's total reads as one long prompt, and
+ * comes out too high.
  */
 export function estimateCostUsd(idOrAlias: string, usage: ModelUsage): number | null {
   const row = findModel(idOrAlias);
   if (!row) return null;
+  const prompt = (usage.inputTokens ?? 0) + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0);
+  const pricing = row.longPrompt && prompt > row.longPrompt.overTokens ? row.longPrompt.pricing : row.pricing;
   const parts: Array<[number | undefined, number | null]> = [
-    [usage.inputTokens, row.pricing.inPerMtok],
-    [usage.outputTokens, row.pricing.outPerMtok],
-    [usage.cacheReadTokens, row.pricing.cacheReadPerMtok],
-    [usage.cacheWriteTokens, row.pricing.cacheWritePerMtok],
+    [usage.inputTokens, pricing.inPerMtok],
+    [usage.outputTokens, pricing.outPerMtok],
+    [usage.cacheReadTokens, pricing.cacheReadPerMtok],
+    [usage.cacheWriteTokens, pricing.cacheWritePerMtok],
   ];
   let total = 0;
   for (const [tokens, price] of parts) {
@@ -226,6 +246,6 @@ export function buildModelCatalogFile(): ModelCatalogFile {
     defaultModel: DEFAULT_MODEL_ID,
     roles,
     aliases,
-    models: MODEL_CATALOG.map((row) => ({ ...row, pricing: { ...row.pricing } })),
+    models: MODEL_CATALOG.map((row) => structuredClone(row)),
   };
 }
