@@ -7,7 +7,9 @@
 #   3. Merge that PR → this workflow publishes to npm (with provenance) and
 #      creates a GitHub Release.
 #
-# Requires the NPM_TOKEN repo secret (publish token).
+# No npm token: @ikenga/contract names this workflow as its trusted publisher
+# (npmjs.com, the package's Settings, "Trusted publishing"), by this repo and
+# this file's name. Renaming either needs the same change there.
 
 name: Release
 
@@ -21,7 +23,7 @@ concurrency: ${{ github.workflow }}-${{ github.ref }}
 permissions:
   contents: write
   pull-requests: write
-  id-token: write # npm provenance
+  id-token: write # npm trusted publishing and provenance
 
 jobs:
   release:
@@ -37,8 +39,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 22 # 22+ needed for `node --test` glob expansion
-          registry-url: 'https://registry.npmjs.org'
+          node-version: 24 # its npm; trusted publishing needs 11.5.1 or later
 
       - name: Install
         run: pnpm install
@@ -59,5 +60,4 @@ jobs:
           createGithubReleases: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: 'true'

@@ -22,3 +22,8 @@ accumulated changesets (bumps the version + updates `CHANGELOG.md`). Merging
 that PR publishes the new version to npm with provenance and creates a GitHub
 Release. Don't hand-edit `version` in `package.json` or push `v*` tags manually
 — Changesets owns that now.
+
+Publishing uses no npm token. npm trusts `.github/workflows/release.yml` of this
+repository, set on npmjs.com under the package's **Settings › Trusted
+publishing**. If a publish fails with `ENEEDAUTH` or `E404`, compare the
+repository and the file name there first.
